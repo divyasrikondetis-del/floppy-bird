@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flappy Bird</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(180deg, #87CEEB 0%, #E0F6FF 100%);
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    h1 {
+      color: #2d5a27;
+      margin-bottom: 8px;
+      text-shadow: 2px 2px 0 #fff;
+    }
+
+    .instructions {
+      max-width: 400px;
+      text-align: center;
+      color: #333;
+      margin-bottom: 12px;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .game-container {
+      background: #fff;
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    }
+
+    canvas {
+      display: block;
+      background: linear-gradient(180deg, #87CEEB 0%, #98D8C8 100%);
+      border-radius: 8px;
+      border: 3px solid #2d5a27;
+    }
+
+    .score-display {
+      text-align: center;
+      font-size: 24px;
+      font-weight: bold;
+      color: #2d5a27;
+      margin-top: 12px;
+    }
+
+    .game-over-message {
+      display: none;
+      text-align: center;
+      margin-top: 12px;
+      color: #c0392b;
+      font-weight: bold;
+      font-size: 18px;
+    }
+
+    .game-over-message.visible {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <h1>🐦 Flappy Bird</h1>
+  <p class="instructions">Press <strong>SPACEBAR</strong> to make the bird jump. Avoid the green pipes! Your score increases when you pass through a pipe.</p>
+
+  <div class="game-container">
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+    <div class="score-display">Score: <span id="scoreValue">0</span></div>
+    <div class="game-over-message" id="gameOverMessage">Game Over! Press SPACE to play again.</div>
+  </div>
+
+  <script>
+    // ============================================================
+    // FLAPPY BIRD - Single-file game
+    // Instructions: Press SPACEBAR to jump. Avoid pipes. Have fun!
+    // ============================================================
+
+    // --- Canvas and context ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // --- Game state ---
+    let gameRunning = false;
+    let score = 0;
+    let animationId = null;
+
+    // --- Bird properties (yellow circle) ---
+    const bird = {
+      x: 80,
+      y: 300,
+      radius: 20,
+      velocityY: 0,
+      gravity: 0.5,
+      jumpStrength: -10
+    };
+
+    // --- Pipe properties (green rectangles) ---
+    const pipeWidth = 60;
+    const pipeGap = 180;
+    const pipeSpeed = 3;
+    const pipeSpawnInterval = 1800; // milliseconds
+    let pipes = [];
+    let lastPipeTime = 0;
+
+    // --- DOM elements ---
+    const scoreElement = document.getElementById('scoreValue');
+    const gameOverElement = document.getElementById('gameOverMessage');
+
+    /**
+     * Initializes the game: resets bird, pipes, score, and state.
+     */
+    function initGame() {
+      bird.y = 300;
+      bird.velocityY = 0;
+      pipes = [];
+      score = 0;
+      lastPipeTime = 0;
+      gameRunning = true;
+      scoreElement.textContent = '0';
+      gameOverElement.classList.remove('visible');
+    }
+
+    /**
+     * Makes the bird jump by setting upward velocity.
+     */
+    function jump() {
+      if (!gameRunning) {
+        initGame();
+        gameLoop();
+        return;
+      }
+      bird.velocityY = bird.jumpStrength;
+    }
+
+    /**
+     * Spawns a new pipe pair (top and bottom) at the right edge.
+     */
+    function spawnPipe() {
+      const gapY = Math.random() * (canvas.height - pipeGap - 120) + 80;
+      const topHeight = gapY - pipeGap / 2;
+      const bottomY = gapY + pipeGap / 2;
+      const bottomHeight = canvas.height - bottomY;
+
+      pipes.push({
+        x: canvas.width,
+        topHeight: topHeight,
+        bottomY: bottomY,
+        bottomHeight: bottomHeight,
+        scored: false
+      });
+    }
+
+    /**
+     * Updates bird position using gravity and velocity.
+     */
+    function updateBird() {
+      bird.velocityY += bird.gravity;
+      bird.y += bird.velocityY;
+
+      // Keep bird within canvas (top and bottom)
+      if (bird.y - bird.radius < 0) {
+        bird.y = bird.radius;
+        bird.velocityY = 0;
+      }
+      if (bird.y + bird.radius > canvas.height) {
+        endGame();
+      }
+    }
+
+    /**
+     * Updates all pipes: move left and remove off-screen pipes.
+     */
+    function updatePipes() {
+      const now = Date.now();
+      if (now - lastPipeTime > pipeSpawnInterval) {
+        spawnPipe();
+        lastPipeTime = now;
+      }
+
+      for (let i = pipes.length - 1; i >= 0; i--) {
+        pipes[i].x -= pipeSpeed;
+
+        // Score when bird passes the pipe center
+        if (!pipes[i].scored && pipes[i].x + pipeWidth < bird.x) {
+          pipes[i].scored = true;
+          score++;
+          scoreElement.textContent = score;
+        }
+
+        if (pipes[i].x + pipeWidth < 0) {
+          pipes.splice(i, 1);
+        }
+      }
+    }
+
+    /**
+     * Returns true if the bird (circle) collides with any pipe (rectangles).
+     */
+    function checkCollisions() {
+      for (const pipe of pipes) {
+        const topRect = { x: pipe.x, y: 0, w: pipeWidth, h: pipe.topHeight };
+        const bottomRect = { x: pipe.x, y: pipe.bottomY, w: pipeWidth, h: pipe.bottomHeight };
+
+        if (circleRectCollision(bird.x, bird.y, bird.radius, topRect) ||
+            circleRectCollision(bird.x, bird.y, bird.radius, bottomRect)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /**
+     * Checks if a circle overlaps a rectangle.
+     * @param {number} cx - Circle center X
+     * @param {number} cy - Circle center Y
+     * @param {number} r  - Circle radius
+     * @param {object} rect - { x, y, w, h }
+     * @returns {boolean}
+     */
+    function circleRectCollision(cx, cy, r, rect) {
+      const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+      const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+      const distX = cx - closestX;
+      const distY = cy - closestY;
+      return (distX * distX + distY * distY) <= (r * r);
+    }
+
+    /**
+     * Draws the bird as a yellow circle with a simple eye.
+     */
+    function drawBird() {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(bird.x, bird.y, bird.radius, 0, Math.PI * 2);
+      ctx.fillStyle = '#F1C40F';
+      ctx.fill();
+      ctx.strokeStyle = '#D4AC0D';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Eye
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(bird.x + 6, bird.y - 4, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /**
+     * Draws all pipes as green rectangles with a darker border.
+     */
+    function drawPipes() {
+      ctx.save();
+      for (const pipe of pipes) {
+        ctx.fillStyle = '#27AE60';
+        ctx.strokeStyle = '#1E8449';
+        ctx.lineWidth = 2;
+        // Top pipe
+        ctx.fillRect(pipe.x, 0, pipeWidth, pipe.topHeight);
+        ctx.strokeRect(pipe.x, 0, pipeWidth, pipe.topHeight);
+        // Bottom pipe
+        ctx.fillRect(pipe.x, pipe.bottomY, pipeWidth, pipe.bottomHeight);
+        ctx.strokeRect(pipe.x, pipe.bottomY, pipeWidth, pipe.bottomHeight);
+      }
+      ctx.restore();
+    }
+
+    /**
+     * Clears the canvas and redraws background, pipes, and bird.
+     */
+    function draw() {
+      ctx.fillStyle = '#87CEEB';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      drawPipes();
+      drawBird();
+    }
+
+    /**
+     * Stops the game and shows the game over message.
+     */
+    function endGame() {
+      gameRunning = false;
+      gameOverElement.classList.add('visible');
+      if (animationId) {
+        cancelAnimationFrame(animationId);
+      }
+    }
+
+    /**
+     * Main game loop: update, check collisions, draw, request next frame.
+     */
+    function gameLoop() {
+      if (!gameRunning) return;
+
+      updateBird();
+      updatePipes();
+
+      if (checkCollisions()) {
+        endGame();
+        return;
+      }
+
+      draw();
+      animationId = requestAnimationFrame(gameLoop);
+    }
+
+    /**
+     * Handles keydown: start/restart game or jump on SPACE.
+     */
+    function handleKeyDown(event) {
+      if (event.code === 'Space') {
+        event.preventDefault();
+        if (!gameRunning) {
+          initGame();
+          gameLoop();
+        } else {
+          jump();
+        }
+      }
+    }
+
+    /**
+     * Handles canvas click: jump when playing, or start game when idle.
+     */
+    function handleCanvasClick() {
+      if (gameRunning) {
+        jump();
+      } else {
+        initGame();
+        gameLoop();
+      }
+    }
+
+    // --- Start listening for spacebar and clicks ---
+    document.addEventListener('keydown', handleKeyDown);
+    canvas.addEventListener('click', handleCanvasClick);
+
+    // --- Draw initial state (bird only, no pipes yet) ---
+    initGame();
+    gameRunning = false;
+    draw();
+    gameOverElement.textContent = 'Press SPACE or click to start!';
+    gameOverElement.classList.add('visible');
+  </script>
+</body>
+</html>
